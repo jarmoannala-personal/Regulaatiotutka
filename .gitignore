@@ -6,6 +6,7 @@ dist/
 
 # Pipeline output is generated; the committed seed is the source of truth.
 /public/data/regulations.v1.json
+/public/feeds/
 
 # Local deploy helper (server details — not for the public repo)
 push_to_idle.sh

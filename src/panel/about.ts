@@ -40,6 +40,11 @@ function buildOverlay(dataset: RegulationDataset): HTMLDivElement {
       <button class="about-docs" type="button">
         Ohje ja dokumentaatio — näkymät, tietolähteet ja rajoitukset →
       </button>
+      <p class="about-feed">
+        Seuraa uusimpia säädöksiä:
+        <a href="${import.meta.env.BASE_URL}feeds/kaikki.xml" type="application/atom+xml">Atom-syöte</a>
+        (oikeudenaloittaiset syötteet ohjeessa).
+      </p>
       <p class="about-foot">
         Ei takeita tietojen oikeellisuudesta. Vaikutusarvio on heuristinen.
         Tarkista aina virallinen lähde.

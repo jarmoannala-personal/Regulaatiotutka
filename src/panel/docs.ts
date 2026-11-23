@@ -1,5 +1,5 @@
 import type { RegulationDataset, RegulationEvent } from "../../shared/schema";
-import { DOMAIN_LABELS } from "../../shared/schema";
+import { DOMAIN_LABELS, DOMAINS } from "../../shared/schema";
 import { hasSummary } from "../util/format";
 
 /**
@@ -186,6 +186,17 @@ function shot(name: string, alt: string, caption: string): string {
       <img src="${src}" alt="${alt}" loading="lazy" />
       <figcaption>${caption}</figcaption>
     </figure>`;
+}
+
+/** One link per published Atom feed (see `pipeline/feeds.ts`). */
+function feedLinks(): string {
+  const base = `${import.meta.env.BASE_URL}feeds/`;
+  const link = (slug: string, label: string) =>
+    `<li><a href="${base}${slug}.xml" type="application/atom+xml">${label}</a></li>`;
+  return [
+    link("kaikki", "Kaikki säädökset"),
+    ...DOMAINS.map((d) => link(d, DOMAIN_LABELS[d])),
+  ].join("");
 }
 
 const SECTIONS: { id: string; title: string }[] = [
@@ -409,6 +420,18 @@ function body(s: Stats): string {
     <li><strong>Jos lähteet ovat poissa,</strong> palvelu näyttää edellisen
       aineiston, ja viime kädessä pelkän siemendatan — jolloin sivun yläreuna
       kertoo siitä.</li>
+  </ul>
+
+  <h3>Seuraa syötteellä</h3>
+  <p>
+    Uusimmat säädökset ovat tilattavissa Atom-syötteinä mihin tahansa
+    syötteenlukijaan. Syötteet kootaan samasta aineistosta jokaisen julkaisun
+    yhteydessä, joten ne ovat yhtä tuoreita kuin tämä sivu. Syötteessä on
+    sama teksti kuin kortissa – käsin kirjoitettu tiivistelmä tai merkitty
+    ote säädöstekstistä – eikä mitään koneella tuotettua.
+  </p>
+  <ul class="docs-list">
+    ${feedLinks()}
   </ul>
 </section>
 

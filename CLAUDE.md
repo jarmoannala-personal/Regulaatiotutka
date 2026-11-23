@@ -225,6 +225,15 @@ change. The TOC scrolls the article and never touches `location.hash`, which
 belongs to the app's shareable state. See
 `decisions/2026-09-05-in-app-documentation.md`.
 
+## Atom feeds
+
+`pipeline/buildFeeds.ts` runs in `prebuild` after `ensure:data` and writes
+`public/feeds/*.xml` (gitignored): `kaikki.xml` plus one per domain, newest 50
+by `dateAnnounced`. Entry ids (`tag:` from the event id) and `updated` (the
+act's own date) come from the data, never the build, so rebuilds and the two
+hosts emit identical entries. Text follows the summary rules — never
+generated. See `decisions/2026-11-23-static-atom-feeds.md`.
+
 ## URL fragment = shareable state
 
 `src/state/urlState.ts` mirrors the shareable subset of the store (view,

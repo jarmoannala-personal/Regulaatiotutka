@@ -38,7 +38,9 @@ Finnish act. Nothing is ever generated. EU acts have neither — CELLAR
 publishes no abstract — and the app says so rather than echoing the title. A right-hand
 dock holds a free-text search, the legend (click to filter — every facet at
 once in Lista, the sector dimension elsewhere), and a timeline-following feed
-of the legislation as it appears. The search has a
+of the legislation as it appears. The newest acts are also published as static **Atom feeds** —
+`feeds/kaikki.xml` plus one per domain (`feeds/tax_duties.xml`, …) — built
+from the same dataset on every build and linked from the in-app docs. The search has a
 hand-curated EN/acronym↔Finnish + CELEX alias map, so "gdpr", "ai act" or
 "tax" hit the Finnish corpus.
 
