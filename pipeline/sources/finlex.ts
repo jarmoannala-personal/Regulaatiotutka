@@ -372,10 +372,41 @@ interface FinlexPage {
   excerpts: Map<string, StatuteExcerpt>;
 }
 
+/**
+ * Keyset cursor for the page after the one ending in `node`.
+ *
+ * Finlex retired `page=` (HTTP 400 "Request parameter page is deprecated",
+ * first seen 2026-12): list endpoints now page by `lastSeen`, the expression
+ * URI of the last result returned ("/akn/fi/act/statute/2026/661/fin@"), and
+ * under `sortBy=dateIssued` also `lastSeenDateIssued`, that result's issue
+ * date. Null when the node carries neither, i.e. we cannot ask for more.
+ */
+export interface FinlexCursor {
+  lastSeen: string;
+  lastSeenDateIssued: string;
+}
+
+export function pageCursor(
+  node: Record<string, unknown> | undefined,
+): FinlexCursor | null {
+  const act = (node?.act ?? node?.doc ?? node?.bill) as
+    | Record<string, any>
+    | undefined;
+  const id = act?.meta?.identification;
+  const lastSeen = id?.FRBRExpression?.FRBRuri?.["@_value"] as
+    | string
+    | undefined;
+  const issuedIn = (frbr: Record<string, any> | undefined) =>
+    asArray<Record<string, string>>(frbr?.FRBRdate).find((d) => d["@_name"] === "dateIssued")?.["@_date"];
+  const date = issuedIn(id?.FRBRWork) ?? issuedIn(id?.FRBRExpression);
+  if (!lastSeen || !date) return null;
+  return { lastSeen, lastSeenDateIssued: date };
+}
+
 async function fetchPage(
   searchUrl: string,
   year: number,
-  page: number,
+  cursor: FinlexCursor | null,
 ): Promise<FinlexPage> {
   const url = new URL(searchUrl);
   url.searchParams.set("startYear", String(year));
@@ -383,7 +414,10 @@ async function fetchPage(
   url.searchParams.set("langAndVersion", "fin@");
   url.searchParams.set("sortBy", "dateIssued");
   url.searchParams.set("limit", String(FINLEX_PAGE_LIMIT));
-  url.searchParams.set("page", String(page));
+  if (cursor) {
+    url.searchParams.set("lastSeen", cursor.lastSeen);
+    url.searchParams.set("lastSeenDateIssued", cursor.lastSeenDateIssued);
+  }
 
   for (let attempt = 0; attempt < FINLEX_MAX_RETRIES; attempt++) {
     const ctrl = new AbortController();
@@ -452,9 +486,10 @@ async function crawl(opts: CrawlOptions): Promise<RegulationEvent[]> {
       break;
     }
     try {
+      let cursor: FinlexCursor | null = null;
       for (let page = 1; page <= opts.maxPagesPerYear; page++) {
         if (Date.now() > deadline) break;
-        const { nodes, excerpts } = await fetchPage(opts.searchUrl, year, page);
+        const { nodes, excerpts } = await fetchPage(opts.searchUrl, year, cursor);
         if (nodes.length === 0) break;
         for (const n of nodes) {
           const item = opts.toItem(n);
@@ -464,6 +499,12 @@ async function crawl(opts: CrawlOptions): Promise<RegulationEvent[]> {
           if (ev && !byId.has(ev.id)) byId.set(ev.id, ev); // null = out of scope
         }
         if (nodes.length < FINLEX_PAGE_LIMIT) break;
+        const next = pageCursor(nodes[nodes.length - 1]);
+        if (!next || next.lastSeen === cursor?.lastSeen) {
+          console.warn(`[${opts.label}] ${year}: no page cursor, stopping at page ${page}`);
+          break;
+        }
+        cursor = next;
         await sleep(FINLEX_SPACING_MS);
       }
       ok++;

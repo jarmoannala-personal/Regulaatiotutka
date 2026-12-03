@@ -160,6 +160,11 @@ Conventions for new entries:
   Finlex's throttle allows only a few hundred requests before 429s, and the
   säädöskokoelma returns every statute **twice** at 10 per page (an API quirk,
   not filterable), so a single year is ~300 pages.
+- **Finlex pages by keyset cursor, not `page=`** (retired with HTTP 400 in
+  early 2026-12; the pipeline logs it only as "all years failed").
+  `pageCursor()` in `sources/finlex.ts` builds `lastSeen` +
+  `lastSeenDateIssued` from the last result. A 400 on every year means the API
+  changed, not throttling — reproduce one request with curl before re-running.
 - Finlex 429s are aggressive and any bulk scan poisons the next few minutes;
   backoff is seconds with `Retry-After`. If a local run shows many
   "429 backoff exhausted" lines, wait before re-running rather than tuning.
