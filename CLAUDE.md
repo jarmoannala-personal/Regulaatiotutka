@@ -165,6 +165,12 @@ Conventions for new entries:
   `pageCursor()` in `sources/finlex.ts` builds `lastSeen` +
   `lastSeenDateIssued` from the last result. A 400 on every year means the API
   changed, not throttling — reproduce one request with curl before re-running.
+- **The newest acts come from `finlex-recent`, not the consolidated crawl.**
+  Finlex adds an act to the consolidated set only after consolidating it, and
+  the amendment crawl pages each year from January and loses to the 429
+  throttle, so on 8.12.2026 the dataset stopped at 27.11. `fetchFinlexRecent`
+  starts at today − 45 days with a synthetic cursor (`recentStartCursor`); the
+  API accepts a cursor it never issued. It runs first, before the throttle.
 - Finlex 429s are aggressive and any bulk scan poisons the next few minutes;
   backoff is seconds with `Retry-After`. If a local run shows many
   "429 backoff exhausted" lines, wait before re-running rather than tuning.

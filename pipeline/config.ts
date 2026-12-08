@@ -76,3 +76,17 @@ export const FINLEX_AMENDMENT_YEARS = 3;
 export const FINLEX_COOLDOWN_MS = 30_000;
 export const FINLEX_AMENDMENT_MAX_PAGES_PER_YEAR = 340;
 export const FINLEX_AMENDMENT_BUDGET_MS = 420_000;
+
+/**
+ * The recent-acts crawl: every Statute Book act issued in the last
+ * {@link FINLEX_RECENT_DAYS} days, fetched first and on its own small budget.
+ *
+ * The consolidated set adds a new act only after Finlex has consolidated it
+ * (days to weeks), and the amendment crawl pages each year from 1 January, so
+ * under the throttle it never reached December: on 8.12.2026 the dataset
+ * stopped at acts issued 27.11 while Finlex had published 64 more. Keyset
+ * paging lets this crawl start at a date instead (see `recentStartCursor`).
+ */
+export const FINLEX_RECENT_DAYS = 45;
+export const FINLEX_RECENT_MAX_PAGES = 60;
+export const FINLEX_RECENT_BUDGET_MS = 180_000;

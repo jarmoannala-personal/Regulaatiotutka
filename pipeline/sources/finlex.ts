@@ -17,6 +17,9 @@ import {
   SOURCE_TIMEOUT_MS,
   TO_YEAR,
   USER_AGENT,
+  FINLEX_RECENT_BUDGET_MS,
+  FINLEX_RECENT_DAYS,
+  FINLEX_RECENT_MAX_PAGES,
 } from "../config.js";
 import { crawlYears } from "../crawlYears.js";
 import { normalizeFinlex, type FinlexItem } from "../normalize/toEvent.js";
@@ -464,6 +467,8 @@ interface CrawlOptions {
   budgetMs: number;
   /** Node -> item, or null to skip (out of scope for this crawl). */
   toItem: (node: Record<string, unknown>) => FinlexItem | null;
+  /** Where to start a year, or null for its beginning (see `recentStartCursor`). */
+  startCursor?: (year: number) => FinlexCursor | null;
 }
 
 /**
@@ -486,7 +491,7 @@ async function crawl(opts: CrawlOptions): Promise<RegulationEvent[]> {
       break;
     }
     try {
-      let cursor: FinlexCursor | null = null;
+      let cursor: FinlexCursor | null = opts.startCursor?.(year) ?? null;
       for (let page = 1; page <= opts.maxPagesPerYear; page++) {
         if (Date.now() > deadline) break;
         const { nodes, excerpts } = await fetchPage(opts.searchUrl, year, cursor);
@@ -562,5 +567,65 @@ export function fetchFinlexAmendments(): Promise<RegulationEvent[]> {
     maxPagesPerYear: FINLEX_AMENDMENT_MAX_PAGES_PER_YEAR,
     budgetMs: FINLEX_AMENDMENT_BUDGET_MS,
     toItem: toAmendmentItem,
+  });
+}
+
+/** ISO date `days` before `today` (UTC). */
+export function daysBefore(today: Date, days: number): string {
+  return new Date(today.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * A cursor that starts `year` at acts issued on or after `since`.
+ *
+ * Finlex pages by keyset (`lastSeen`, `lastSeenDateIssued`) and accepts a
+ * cursor it never issued, so the crawl can begin at a date rather than walk
+ * the year from January. The cursor names the day before `since` and act 1
+ * of the year, so no act issued on `since` itself is skipped. A year that
+ * begins after `since` is crawled from its start (null).
+ */
+export function recentStartCursor(year: number, since: string): FinlexCursor | null {
+  if (Number(since.slice(0, 4)) !== year) return null;
+  const dayBefore = new Date(Date.parse(`${since}T00:00:00Z`) - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  return { lastSeen: `/akn/fi/act/statute/${year}/1/fin@`, lastSeenDateIssued: dayBefore };
+}
+
+/** Years from `since` up to `today`, newest first. */
+export function recentYears(today: Date, since: string): number[] {
+  const years: number[] = [];
+  for (let y = today.getUTCFullYear(); y >= Number(since.slice(0, 4)); y--) years.push(y);
+  return years;
+}
+
+/**
+ * A recent Statute Book act as the radar shows it: an amending act through the
+ * amendment rules (acts of parliament only, sections parsed), any other act as
+ * the consolidated crawl would map it once Finlex consolidates it.
+ */
+export function toRecentItem(node: Record<string, unknown>): FinlexItem | null {
+  const base = toItem(node);
+  if (!base) return null;
+  return AMENDING_TITLE.test(base.title) ? toAmendmentItem(node) : base;
+}
+
+/**
+ * Statute Book acts issued in the last {@link FINLEX_RECENT_DAYS} days: the
+ * newest law, before the consolidated set has it and without paging the year
+ * from January. Runs before the other Finlex crawls, so the throttle they hit
+ * costs backfill rather than this month's acts.
+ */
+export function fetchFinlexRecent(today: Date = new Date()): Promise<RegulationEvent[]> {
+  const since = daysBefore(today, FINLEX_RECENT_DAYS);
+  console.log(`[finlex-recent] acts issued since ${since}`);
+  return crawl({
+    label: "finlex-recent",
+    searchUrl: STATUTE_URL,
+    years: recentYears(today, since),
+    maxPagesPerYear: FINLEX_RECENT_MAX_PAGES,
+    budgetMs: FINLEX_RECENT_BUDGET_MS,
+    toItem: toRecentItem,
+    startCursor: (year) => recentStartCursor(year, since),
   });
 }

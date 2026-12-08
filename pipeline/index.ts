@@ -12,7 +12,7 @@ import {
 import { loadArchive } from "./archive.js";
 import { fetchEurLex } from "./sources/eurlex.js";
 import { fetchEurLexEdges } from "./sources/eurlexEdges.js";
-import { fetchFinlex, fetchFinlexAmendments } from "./sources/finlex.js";
+import { fetchFinlex, fetchFinlexAmendments, fetchFinlexRecent } from "./sources/finlex.js";
 import { buildDataset, writeDataset } from "./writeDataset.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -53,11 +53,15 @@ async function main(): Promise<void> {
   // Amendments go first: they are the freshest change events and the ones the
   // consolidated set cannot show at all. EUR-Lex is a different service and
   // runs alongside them, as does reading the archive.
-  const [[amendments, finlex], eurlex, archive] = await Promise.all([
+  // The recent-acts crawl goes before both: a few dozen pages starting at a
+  // date, so the newest acts land even on a day the throttle eats the rest.
+  const [[recent, amendments, finlex], eurlex, archive] = await Promise.all([
     (async () => {
+      const recentActs = await runSource("finlex-recent", () => fetchFinlexRecent());
+      await new Promise((r) => setTimeout(r, FINLEX_COOLDOWN_MS));
       const amend = await runSource("finlex-amendments", fetchFinlexAmendments);
       await new Promise((r) => setTimeout(r, FINLEX_COOLDOWN_MS));
-      return [amend, await runSource("finlex", fetchFinlex)] as const;
+      return [recentActs, amend, await runSource("finlex", fetchFinlex)] as const;
     })(),
     runSource("eurlex", fetchEurLex),
     rebuild ? Promise.resolve(null) : loadArchive(seedIds),
@@ -65,7 +69,7 @@ async function main(): Promise<void> {
 
   // Consolidated first: for a statute present in both sets its metadata is
   // richer (entry into force, ELI), and dedupe keeps the first id it sees.
-  const live = dedupeEvents(...[finlex, amendments, eurlex]);
+  const live = dedupeEvents(...[finlex, recent, amendments, eurlex]);
   // The archive goes last: a record this run actually crawled wins the whole
   // entry, and the archive only contributes what the crawl did not reach —
   // which is the point, since the crawl reaches a rotating slice of history.
