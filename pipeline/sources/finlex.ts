@@ -673,6 +673,8 @@ export async function* pageYear(opts: {
   start: FinlexCursor | null;
   pauseMs: number;
   maxPauses: number;
+  /** Pause between pages; the backfill runs gently, not fast. */
+  spacingMs?: number;
 }): AsyncGenerator<YearPage> {
   const searchUrl = opts.set === "amendments" ? STATUTE_URL : CONSOLIDATED_URL;
   const map = opts.set === "amendments" ? toAmendmentItem : toItem;
@@ -708,6 +710,6 @@ export async function* pageYear(opts: {
     yield { events, cursor: done ? cursor : next, done };
     if (done) return;
     cursor = next;
-    await sleep(FINLEX_SPACING_MS);
+    await sleep(opts.spacingMs ?? FINLEX_SPACING_MS);
   }
 }

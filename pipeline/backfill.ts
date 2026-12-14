@@ -28,7 +28,10 @@ import { buildDataset, writeDataset } from "./writeDataset.js";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const STATE_PATH = resolve(repoRoot, "pipeline/.backfill-state.json");
 const FLUSH_EVERY_PAGES = 25;
-const COOLDOWN_MS = 30_000;
+// Gentle by default — there is no hurry, and Finlex is a shared public
+// service. Override with BACKFILL_SPACING_MS / BACKFILL_COOLDOWN_MS.
+const SPACING_MS = Number(process.env.BACKFILL_SPACING_MS ?? 2_000);
+const COOLDOWN_MS = Number(process.env.BACKFILL_COOLDOWN_MS ?? 5 * 60_000);
 
 interface SetState { cursor: FinlexCursor | null; done: boolean; pages: number; kept: number }
 type State = Record<string, SetState>;
@@ -95,7 +98,7 @@ async function main(): Promise<void> {
       if (s.cursor) console.log(`[backfill] ${key}: resuming at ${s.cursor.lastSeenDateIssued}`);
       let batch: RegulationEvent[] = [];
       let pagesSinceFlush = 0;
-      for await (const page of pageYear({ set, year, start: s.cursor, pauseMs: 5 * 60_000, maxPauses: 12 })) {
+      for await (const page of pageYear({ set, year, start: s.cursor, pauseMs: 5 * 60_000, maxPauses: 12, spacingMs: SPACING_MS })) {
         batch.push(...page.events);
         s.pages++;
         s.kept += page.events.length;
