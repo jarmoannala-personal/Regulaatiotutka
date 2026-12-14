@@ -1,0 +1,11 @@
+## Decision: Fill historical gaps with a one-off, resumable year backfill (`npm run backfill`), separate from the regular crawls
+
+## Context: After 2019, 2020 and 2025 were re-crawled on 2026-12-14, a per-month count showed they were still truncated. 2019 had no amending acts after August, 2025 none from August to October, and 2024 none in February, August or September. The regular crawls stop at a page cap (`FINLEX_MAX_PAGES_PER_YEAR` = 40, which 2020's consolidated crawl hit) or a wall-clock budget. They also restart each year from January, so under Finlex's 429 throttle a year is never finished, however often it is re-run. The Taloushallintoalan-tilastot daily job (`tools/daily-news.sh`, 11:40) also runs `npm run pipeline` in this repo and writes the same dataset file.
+
+## Alternatives considered:
+- Raise the caps and budgets of the regular crawls. Every monthly run would then spend hours on years already complete, and the restart-from-January problem would remain.
+- Re-run `CRAWL_YEARS` repeatedly. Each run re-reads the same early months and loses the same late ones.
+
+## Reasoning: Finlex pages by keyset cursor and accepts a cursor it never issued, so a year can be resumed exactly where it stopped. `pageYear` pages one year of one set to its end with no cap or budget. A 429 that outlasts the normal retries pauses for 5–15 minutes and retries the same cursor. `backfill.ts` checkpoints every 25 pages: the events are merged into the dataset (live record wins on its own fields, `mergeArchive`), and the cursor is saved to `pipeline/.backfill-state.json`. A killed run therefore resumes, and a finished year/set is skipped. The dataset's `generatedAt` is kept, because it anchors the next delta's window. A directory lock (`public/data/.dataset.lock`) serialises the pipeline's read-archive→write cycle against the backfill's merge-writes, so the daily job cannot overwrite a backfill batch or be overwritten by one.
+
+## Trade-offs accepted: It is slow by design, hours for a few years, because it waits out the throttle instead of skipping. The same domain rules apply, so "complete" means every act that passes them. Amending decrees and out-of-domain acts stay out. The monthly full sync still has its caps; the archive keeps what the backfill fetched, so this is a one-off with occasional re-checks rather than a recurring cost.

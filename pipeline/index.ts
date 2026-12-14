@@ -20,6 +20,7 @@ import {
   withinCoverage,
 } from "./dedupe.js";
 import { loadArchive } from "./archive.js";
+import { withDatasetLock } from "./lock.js";
 import { fetchEurLex } from "./sources/eurlex.js";
 import { fetchEurLexEdges } from "./sources/eurlexEdges.js";
 import { fetchFinlex, fetchFinlexAmendments, fetchFinlexRecent } from "./sources/finlex.js";
@@ -49,7 +50,13 @@ async function loadSeed(): Promise<RegulationEvent[]> {
   return JSON.parse(raw) as RegulationEvent[];
 }
 
+// The whole read-archive → write cycle holds the dataset lock, so a backfill
+// (pipeline/backfill.ts) never writes in between and gets overwritten.
 async function main(): Promise<void> {
+  await withDatasetLock(repoRoot, run);
+}
+
+async function run(): Promise<void> {
   // The seed is read first so the archive can be told which ids it curates:
   // the keyword rules must not re-tag or drop a hand-picked landmark.
   const seed = await loadSeed();
@@ -104,10 +111,12 @@ async function main(): Promise<void> {
     // a different service and runs alongside them.
     [[recent, amendments, finlex], eurlex] = await Promise.all([
       (async () => {
-        const recentActs = await runSource("finlex-recent", () =>
-          fetchFinlexRecent({ since: plan.since, today }),
-        );
-        await new Promise((r) => setTimeout(r, FINLEX_COOLDOWN_MS));
+        // A targeted re-crawl (`CRAWL_YEARS`) is about those years: the recent
+        // fetch would only spend the throttle budget ahead of them.
+        const recentActs = onlyYears
+          ? []
+          : await runSource("finlex-recent", () => fetchFinlexRecent({ since: plan.since, today }));
+        if (!onlyYears) await new Promise((r) => setTimeout(r, FINLEX_COOLDOWN_MS));
         const amend = await runSource("finlex-amendments", () =>
           fetchFinlexAmendments(onlyYears ?? undefined),
         );

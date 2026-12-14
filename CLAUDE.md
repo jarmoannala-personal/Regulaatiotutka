@@ -164,6 +164,21 @@ Conventions for new entries:
   `dateInForce`/`eli`. The recent fetch's page cap follows the window
   (`pagesForDays`) and a hit cap is logged — paging runs oldest→newest, so a
   silent cap would drop the newest acts.
+- **Historical gaps are filled by `npm run backfill -- 2019 2020`** (or
+  `2000-2023`; `BACKFILL_SETS=amendments|consolidated`), not by the regular
+  crawls, which cap pages, have a budget and restart each year from January —
+  under the throttle they never finish a year. The backfill pages a year to
+  its end, pauses 5–15 min on 429s and retries the same cursor, and
+  checkpoints events (into the dataset) and cursor
+  (`pipeline/.backfill-state.json`) every 25 pages, so re-running resumes it.
+  It keeps `generatedAt`. Check completeness per month, not per year: a year
+  that stops in August looks fine in a yearly total. See
+  `decisions/2026-12-14-resumable-backfill.md`.
+- **The dataset file has a second writer**: Taloushallintoalan-tilastot's
+  daily job (`tools/daily-news.sh`, launchd 11:40) runs `npm run pipeline`
+  here and reads `public/data/regulations.v1.json` directly. Pipeline and
+  backfill serialise on `public/data/.dataset.lock` (`pipeline/lock.ts`); a
+  manual crawl around 11:40 also shares Finlex's throttle with it.
 - **Amending decrees are dropped by design.** `toRecentItem` routes any
   "…muuttamisesta/kumoamisesta" title to `toAmendmentItem`, which keeps acts of
   parliament (`Laki …`) only. A missing "Valtioneuvoston asetus … muuttamisesta"

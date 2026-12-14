@@ -648,3 +648,66 @@ export function fetchFinlexRecent(opts: {
     startCursor: (year) => recentStartCursor(year, since),
   });
 }
+
+export type BackfillSet = "amendments" | "consolidated";
+
+export interface YearPage {
+  events: RegulationEvent[];
+  /** Cursor to resume from after this page. */
+  cursor: FinlexCursor | null;
+  /** True when this page was the year's last. */
+  done: boolean;
+}
+
+/**
+ * Page one year of one set to its end, resumably, for the one-off backfill
+ * (`pipeline/backfill.ts`). Unlike `crawl()` there is no page cap and no
+ * wall-clock budget: a 429 that outlasts `fetchPage`'s own retries pauses
+ * (`pauseMs`, growing to 3×) and retries **the same cursor**, so the year is
+ * never restarted from January. Pages are yielded one at a time so the caller
+ * can checkpoint the cursor and the events.
+ */
+export async function* pageYear(opts: {
+  set: BackfillSet;
+  year: number;
+  start: FinlexCursor | null;
+  pauseMs: number;
+  maxPauses: number;
+}): AsyncGenerator<YearPage> {
+  const searchUrl = opts.set === "amendments" ? STATUTE_URL : CONSOLIDATED_URL;
+  const map = opts.set === "amendments" ? toAmendmentItem : toItem;
+  let cursor = opts.start;
+  let pauses = 0;
+  for (;;) {
+    let page: FinlexPage;
+    try {
+      page = await fetchPage(searchUrl, opts.year, cursor);
+      pauses = 0;
+    } catch (err) {
+      if (++pauses > opts.maxPauses) throw err;
+      const wait = opts.pauseMs * Math.min(pauses, 3);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[backfill] ${opts.set} ${opts.year}: ${msg}; pause ${Math.round(wait / 60000)} min ` +
+          `(${pauses}/${opts.maxPauses}) at ${cursor?.lastSeenDateIssued ?? "year start"}`,
+      );
+      await sleep(wait);
+      continue;
+    }
+    const { nodes, excerpts } = page;
+    const events: RegulationEvent[] = [];
+    for (const n of nodes) {
+      const item = map(n);
+      if (!item) continue;
+      const excerpt = excerpts.get(item.statuteNumber);
+      const ev = normalizeFinlex(excerpt ? { ...item, excerpt } : item);
+      if (ev) events.push(ev);
+    }
+    const next = nodes.length ? pageCursor(nodes[nodes.length - 1]) : null;
+    const done = nodes.length < FINLEX_PAGE_LIMIT || !next || next.lastSeen === cursor?.lastSeen;
+    yield { events, cursor: done ? cursor : next, done };
+    if (done) return;
+    cursor = next;
+    await sleep(FINLEX_SPACING_MS);
+  }
+}

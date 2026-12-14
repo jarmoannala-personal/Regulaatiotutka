@@ -10,3 +10,5 @@ dist/
 
 # Local deploy helper (server details — not for the public repo)
 push_to_idle.sh
+/pipeline/.backfill-state.json
+/public/data/.dataset.lock/
