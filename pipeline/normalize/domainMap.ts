@@ -104,8 +104,10 @@ export const FI_KEYWORD_RULES: { domain: Domain; pattern: RegExp }[] = [
     domain: "tax_duties",
     // `\bmaksu(t|…)\b` only as a standalone word: bare `maksu` used to swallow
     // maksupalvelu-, seuraamusmaksu- and asiakasmaksu-titles into tax.
+    // `vero` anywhere, not `\bvero`: Finnish compounds put it mid-word
+    // (autoverolaki, lähdevero, varainsiirtovero, perintö- ja lahjavero).
     pattern:
-      /\bvero|arvonlisävero|tulovero|valmistevero|verotus|tullin?|\bmaksu(t|ja|jen|ista|sta|n)?\b/i,
+      /vero|tullin?|\bmaksu(t|ja|jen|ista|sta|n)?\b/i,
   },
   {
     domain: "financial_securities",
@@ -118,7 +120,8 @@ export const FI_KEYWORD_RULES: { domain: Domain; pattern: RegExp }[] = [
   },
   {
     domain: "environment",
-    pattern: /ympäristö|jäte|päästö|luonnonsuojelu|ilmasto|kierrätys/i,
+    // `jätte` too: consonant gradation makes jäte → jätteen, jätteiden.
+    pattern: /ympäristö|jäte|jätte|päästö|luonnonsuojelu|ilmasto|kierrätys/i,
   },
   {
     domain: "corporate_governance",

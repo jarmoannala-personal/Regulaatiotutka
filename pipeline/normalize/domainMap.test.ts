@@ -55,3 +55,25 @@ test("statutes outside the eight domains are still dropped", () => {
     assert.equal(domainFromTitle(title), null, title);
   }
 });
+
+test("tax compounds match wherever `vero` sits in the word", () => {
+  for (const title of [
+    "Laki autoverolain 10 §:n muuttamisesta",
+    "Laki ajoneuvoverolain 10 §:n muuttamisesta",
+    "Laki korkotulon lähdeverosta annetun lain muuttamisesta",
+    "Laki varainsiirtoverolain 57 §:n kumoamisesta",
+    "Laki perintö- ja lahjaverolain 60 §:n kumoamisesta",
+    "Laki väliaikaisesta pankkiverosta",
+    "Laki arvonlisäverolain muuttamisesta",
+  ]) {
+    assert.equal(domainFromTitle(title), "tax_duties", title);
+  }
+});
+
+test("waste matches through consonant gradation (jäte → jätteen)", () => {
+  assert.equal(
+    domainFromTitle("Laki käytetyn ydinpolttoaineen ja radioaktiivisen jätteen loppusijoittamisesta"),
+    "environment",
+  );
+  assert.equal(domainFromTitle("Jätelaki"), "environment");
+});
