@@ -1,6 +1,6 @@
 {
   "name": "regulaatiotutka",
-  "version": "0.5.15",
+  "version": "0.5.16",
   "private": true,
   "type": "module",
   "description": "Regulation Radar — sweep-radar visualization of Finnish and EU legislative change",
@@ -13,7 +13,9 @@
     "verify:seed": "tsx pipeline/verifySeed.ts",
     "prebuild": "npm run ensure:data && npm run build:feeds",
     "build": "npm run typecheck && vite build",
+    "pipeline:full": "SYNC=full tsx pipeline/index.ts",
     "build:all": "npm run pipeline && npm run build",
+    "build:full": "npm run pipeline:full && npm run build",
     "dev": "vite",
     "dev:all": "npm run pipeline && vite",
     "preview": "vite preview",

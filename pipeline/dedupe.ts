@@ -19,6 +19,58 @@ export function dedupeEvents(
 }
 
 /**
+ * Fold the archive into this run's events, keyed by `id`.
+ *
+ * A record this run fetched wins, but only on the fields it actually carries:
+ * a Statute Book record of an act the archive holds from the consolidated
+ * crawl has no `dateInForce` or `eli` of its own, and letting it win the whole
+ * entry would erase both. So for an id in both lists the archive fills every
+ * field the live record leaves empty; a summary comes with its provenance
+ * (`summarySource`, `summaryRef`) or not at all. Archive-only ids follow.
+ */
+export function mergeArchive(
+  live: RegulationEvent[],
+  archive: RegulationEvent[],
+): RegulationEvent[] {
+  const archived = new Map(archive.map((ev) => [ev.id, ev]));
+  const empty = (v: unknown) =>
+    v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+  const out: RegulationEvent[] = [];
+  const seen = new Set<string>();
+
+  for (const ev of live) {
+    if (seen.has(ev.id)) continue;
+    seen.add(ev.id);
+    const old = archived.get(ev.id);
+    if (!old) {
+      out.push(ev);
+      continue;
+    }
+    const merged = { ...ev } as unknown as Record<string, unknown>;
+    const prev = old as unknown as Record<string, unknown>;
+    const summaryKeys = new Set(["summary", "summarySource", "summaryRef"]);
+    for (const [key, value] of Object.entries(prev)) {
+      if (summaryKeys.has(key) || empty(value)) continue;
+      if (empty(merged[key])) merged[key] = value;
+    }
+    if (empty(merged.summary) && !empty(prev.summary)) {
+      for (const key of summaryKeys) {
+        if (empty(prev[key])) delete merged[key];
+        else merged[key] = prev[key];
+      }
+    }
+    out.push(merged as unknown as RegulationEvent);
+  }
+  for (const ev of archive) {
+    if (!seen.has(ev.id)) {
+      seen.add(ev.id);
+      out.push(ev);
+    }
+  }
+  return out;
+}
+
+/**
  * Fold the curated seed into the live events, keyed by `id`.
  *
  * The seed is the source of truth, so a curated act keeps **every field it

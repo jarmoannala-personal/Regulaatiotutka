@@ -2,10 +2,20 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import type { RegulationEvent } from "../shared/schema.js";
-import { FINLEX_COOLDOWN_MS, FROM_YEAR, SEED_PATH, TO_YEAR } from "./config.js";
+import {
+  FINLEX_COOLDOWN_MS,
+  FINLEX_DELTA_BUDGET_MS,
+  FINLEX_RECENT_DAYS,
+  FROM_YEAR,
+  SEED_PATH,
+  SYNC_MARGIN_DAYS,
+  SYNC_MAX_DELTA_DAYS,
+  TO_YEAR,
+} from "./config.js";
 import {
   capEvents,
   dedupeEvents,
+  mergeArchive,
   mergeSeed,
   withinCoverage,
 } from "./dedupe.js";
@@ -13,6 +23,7 @@ import { loadArchive } from "./archive.js";
 import { fetchEurLex } from "./sources/eurlex.js";
 import { fetchEurLexEdges } from "./sources/eurlexEdges.js";
 import { fetchFinlex, fetchFinlexAmendments, fetchFinlexRecent } from "./sources/finlex.js";
+import { parseCrawlYears, planSync } from "./syncPlan.js";
 import { buildDataset, writeDataset } from "./writeDataset.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,33 +58,74 @@ async function main(): Promise<void> {
   // archive itself is what needs discarding.
   const rebuild = process.env.REBUILD === "1";
 
-  // The two Finlex crawls hit the same rate-limited host, so they run in
-  // sequence with a cooldown — in parallel they simply 429 each other out, and
-  // back to back the first one's throttling eats the second one whole.
-  // Amendments go first: they are the freshest change events and the ones the
-  // consolidated set cannot show at all. EUR-Lex is a different service and
-  // runs alongside them, as does reading the archive.
-  // The recent-acts crawl goes before both: a few dozen pages starting at a
-  // date, so the newest acts land even on a day the throttle eats the rest.
-  const [[recent, amendments, finlex], eurlex, archive] = await Promise.all([
-    (async () => {
-      const recentActs = await runSource("finlex-recent", () => fetchFinlexRecent());
-      await new Promise((r) => setTimeout(r, FINLEX_COOLDOWN_MS));
-      const amend = await runSource("finlex-amendments", fetchFinlexAmendments);
-      await new Promise((r) => setTimeout(r, FINLEX_COOLDOWN_MS));
-      return [recentActs, amend, await runSource("finlex", fetchFinlex)] as const;
-    })(),
-    runSource("eurlex", fetchEurLex),
-    rebuild ? Promise.resolve(null) : loadArchive(seedIds),
-  ]);
+  // The archive is read first: whether this run is a delta or a full sync
+  // depends on whether there is one, and on how old it is.
+  const archive = rebuild ? null : await loadArchive(seedIds);
+  const today = new Date();
+  // `CRAWL_YEARS=2022` re-crawls just those years (always a full run), e.g.
+  // to pick up Finlex's later corrections to them, instead of the rotation.
+  const onlyYears = parseCrawlYears(process.env.CRAWL_YEARS, FROM_YEAR, TO_YEAR);
+  const plan = planSync({
+    requested: rebuild ? "full" : process.env.SYNC,
+    archiveGeneratedAt: archive?.generatedAt ?? null,
+    archiveOrigin: archive?.origin,
+    crawlYears: onlyYears,
+    today,
+    marginDays: SYNC_MARGIN_DAYS,
+    maxDeltaDays: SYNC_MAX_DELTA_DAYS,
+    fullRecentDays: FINLEX_RECENT_DAYS,
+  });
+  console.log(
+    `[pipeline] sync: ${plan.mode} (${plan.reason}), Statute Book since ${plan.since}` +
+      (plan.mode === "full" && onlyYears ? `, years ${onlyYears.join(", ")}` : ""),
+  );
+
+  const none: RegulationEvent[] = [];
+  let recent: RegulationEvent[], amendments = none, finlex = none, eurlex: RegulationEvent[];
+  if (plan.mode === "delta") {
+    // Only what is new since the last dataset: the Statute Book from `since`
+    // and EUR-Lex for the years that window touches. The archive supplies
+    // everything else, so none of the year-by-year crawls run.
+    const euYears: number[] = [];
+    for (let y = today.getUTCFullYear(); y >= Number(plan.since.slice(0, 4)); y--) euYears.push(y);
+    [recent, eurlex] = await Promise.all([
+      runSource("finlex-recent", () =>
+        fetchFinlexRecent({ since: plan.since, budgetMs: FINLEX_DELTA_BUDGET_MS, today }),
+      ),
+      runSource("eurlex", () => fetchEurLex(euYears)),
+    ]);
+  } else {
+    // The two Finlex crawls hit the same rate-limited host, so they run in
+    // sequence with a cooldown — in parallel they simply 429 each other out,
+    // and back to back the first one's throttling eats the second one whole.
+    // The recent-acts fetch goes first (the newest acts land even on a day
+    // the throttle eats the rest), then amendments (the change events the
+    // consolidated set cannot show), then the consolidated years. EUR-Lex is
+    // a different service and runs alongside them.
+    [[recent, amendments, finlex], eurlex] = await Promise.all([
+      (async () => {
+        const recentActs = await runSource("finlex-recent", () =>
+          fetchFinlexRecent({ since: plan.since, today }),
+        );
+        await new Promise((r) => setTimeout(r, FINLEX_COOLDOWN_MS));
+        const amend = await runSource("finlex-amendments", () =>
+          fetchFinlexAmendments(onlyYears ?? undefined),
+        );
+        await new Promise((r) => setTimeout(r, FINLEX_COOLDOWN_MS));
+        const consolidated = await runSource("finlex", () => fetchFinlex(onlyYears ?? undefined));
+        return [recentActs, amend, consolidated] as const;
+      })(),
+      runSource("eurlex", () => fetchEurLex(onlyYears ?? undefined)),
+    ]);
+  }
 
   // Consolidated first: for a statute present in both sets its metadata is
   // richer (entry into force, ELI), and dedupe keeps the first id it sees.
   const live = dedupeEvents(...[finlex, recent, amendments, eurlex]);
-  // The archive goes last: a record this run actually crawled wins the whole
-  // entry, and the archive only contributes what the crawl did not reach —
-  // which is the point, since the crawl reaches a rotating slice of history.
-  const accumulated = archive ? dedupeEvents(live, archive.events) : live;
+  // The archive goes last: a record this run fetched wins on every field it
+  // carries, and the archive fills the rest — the fields a thinner live record
+  // lacks, and every act this run did not reach (in a delta run, nearly all).
+  const accumulated = archive ? mergeArchive(live, archive.events) : live;
   if (archive) {
     console.log(
       `[pipeline] archive: ${archive.events.length} events from ` +
@@ -129,7 +181,7 @@ async function main(): Promise<void> {
   const origin = accumulated.length > 0 ? "pipeline" : "seed-fallback";
   const sourceVersion = [
     finlex.length ? "finlex-rest-v1" : null,
-    amendments.length ? "finlex-saadoskokoelma" : null,
+    amendments.length || recent.length ? "finlex-saadoskokoelma" : null,
     eurlex.length ? "eurlex-cellar" : null,
     archive && accumulated.length > live.length
       ? `archive-${archive.generatedAt.slice(0, 10)}`

@@ -18,10 +18,9 @@ import {
   TO_YEAR,
   USER_AGENT,
   FINLEX_RECENT_BUDGET_MS,
-  FINLEX_RECENT_DAYS,
-  FINLEX_RECENT_MAX_PAGES,
 } from "../config.js";
 import { crawlYears } from "../crawlYears.js";
+import { pagesForDays } from "../syncPlan.js";
 import { normalizeFinlex, type FinlexItem } from "../normalize/toEvent.js";
 
 /** Ajantasainen text. New statutes only — amendments are folded into the
@@ -493,7 +492,10 @@ async function crawl(opts: CrawlOptions): Promise<RegulationEvent[]> {
     try {
       let cursor: FinlexCursor | null = opts.startCursor?.(year) ?? null;
       for (let page = 1; page <= opts.maxPagesPerYear; page++) {
-        if (Date.now() > deadline) break;
+        if (Date.now() > deadline) {
+          console.warn(`[${opts.label}] ${year}: time budget reached at page ${page}, newer acts not fetched`);
+          break;
+        }
         const { nodes, excerpts } = await fetchPage(opts.searchUrl, year, cursor);
         if (nodes.length === 0) break;
         for (const n of nodes) {
@@ -504,6 +506,12 @@ async function crawl(opts: CrawlOptions): Promise<RegulationEvent[]> {
           if (ev && !byId.has(ev.id)) byId.set(ev.id, ev); // null = out of scope
         }
         if (nodes.length < FINLEX_PAGE_LIMIT) break;
+        if (page === opts.maxPagesPerYear) {
+          // Paging runs oldest to newest within a year, so a cap cuts off the
+          // newest acts — never let that pass silently.
+          console.warn(`[${opts.label}] ${year}: page cap ${page} reached, newer acts not fetched`);
+          break;
+        }
         const next = pageCursor(nodes[nodes.length - 1]);
         if (!next || next.lastSeen === cursor?.lastSeen) {
           console.warn(`[${opts.label}] ${year}: no page cursor, stopping at page ${page}`);
@@ -519,7 +527,10 @@ async function crawl(opts: CrawlOptions): Promise<RegulationEvent[]> {
       console.warn(`[${opts.label}] ${year}: skipped (${msg})`);
     }
   }
-  if (ok === 0) throw new Error("all years failed");
+  // A year that failed part-way still fetched real pages: a delta run rides on
+  // one year of one fetch, so throwing here would discard all of it.
+  if (ok === 0 && byId.size === 0) throw new Error("all years failed");
+  if (ok === 0) console.warn(`[${opts.label}] every year failed part-way; keeping ${byId.size} fetched`);
   return [...byId.values()];
 }
 
@@ -531,8 +542,8 @@ async function crawl(opts: CrawlOptions): Promise<RegulationEvent[]> {
  * at a time and persist through the archive, so history accumulates instead of
  * being re-rolled — and lost — on every build.
  */
-export function fetchFinlex(): Promise<RegulationEvent[]> {
-  const years = crawlYears({
+export function fetchFinlex(only?: number[]): Promise<RegulationEvent[]> {
+  const years = only ?? crawlYears({
     fromYear: FROM_YEAR,
     toYear: Math.min(TO_YEAR, new Date().getUTCFullYear()),
     recentFromYear: KEEP_FROM_YEAR,
@@ -555,11 +566,12 @@ export function fetchFinlex(): Promise<RegulationEvent[]> {
  * {@link FINLEX_AMENDMENT_YEARS} years: that is where "what changed lately"
  * lives, and a full-history crawl of ~1500 statutes/year is not affordable.
  */
-export function fetchFinlexAmendments(): Promise<RegulationEvent[]> {
+export function fetchFinlexAmendments(only?: number[]): Promise<RegulationEvent[]> {
   const lastYear = Math.min(TO_YEAR, new Date().getUTCFullYear());
   const first = Math.max(FROM_YEAR, lastYear - FINLEX_AMENDMENT_YEARS + 1);
   const years: number[] = [];
   for (let y = lastYear; y >= first; y--) years.push(y);
+  if (only) years.splice(0, years.length, ...only);
   return crawl({
     label: "finlex-amendments",
     searchUrl: STATUTE_URL,
@@ -611,20 +623,27 @@ export function toRecentItem(node: Record<string, unknown>): FinlexItem | null {
 }
 
 /**
- * Statute Book acts issued in the last {@link FINLEX_RECENT_DAYS} days: the
- * newest law, before the consolidated set has it and without paging the year
- * from January. Runs before the other Finlex crawls, so the throttle they hit
- * costs backfill rather than this month's acts.
+ * Statute Book acts issued on or after `since`: the newest law, before the
+ * consolidated set has it and without paging the year from January. A full
+ * run asks for the last `FINLEX_RECENT_DAYS` days before its year
+ * crawls; a delta run asks for everything since the last dataset and nothing
+ * else (see `syncPlan.ts`). The page cap follows the window's length.
  */
-export function fetchFinlexRecent(today: Date = new Date()): Promise<RegulationEvent[]> {
-  const since = daysBefore(today, FINLEX_RECENT_DAYS);
+export function fetchFinlexRecent(opts: {
+  since: string;
+  budgetMs?: number;
+  today?: Date;
+}): Promise<RegulationEvent[]> {
+  const today = opts.today ?? new Date();
+  const { since } = opts;
+  const days = Math.ceil((today.getTime() - Date.parse(`${since}T00:00:00Z`)) / 86_400_000);
   console.log(`[finlex-recent] acts issued since ${since}`);
   return crawl({
     label: "finlex-recent",
     searchUrl: STATUTE_URL,
     years: recentYears(today, since),
-    maxPagesPerYear: FINLEX_RECENT_MAX_PAGES,
-    budgetMs: FINLEX_RECENT_BUDGET_MS,
+    maxPagesPerYear: pagesForDays(days),
+    budgetMs: opts.budgetMs ?? FINLEX_RECENT_BUDGET_MS,
     toItem: toRecentItem,
     startCursor: (year) => recentStartCursor(year, since),
   });

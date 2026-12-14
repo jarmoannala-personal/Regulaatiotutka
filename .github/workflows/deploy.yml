@@ -5,9 +5,10 @@ on:
   # already live (see the two build steps below).
   push:
     branches: [main]
-  # The schedule is what refreshes the *data*. Monthly is the natural cadence —
-  # Finnish statutes are confirmed in batches and the säädöskokoelma crawl
-  # covers the current year on every run.
+  # The schedule is the *full* sync: the year-by-year crawls, which pick up
+  # Finlex's consolidation and corrections of older acts and sweep history on
+  # a rotation. Between schedules, manual runs default to a delta sync (only
+  # what is new since the published dataset, see pipeline/syncPlan.ts).
   schedule:
     - cron: "0 5 1 * *"
   # Manual data refresh between scheduled runs. With `data_url`, nothing is
@@ -17,6 +18,15 @@ on:
     inputs:
       data_url:
         description: "Republish this dataset URL instead of crawling (optional)"
+        required: false
+        default: ""
+      sync:
+        description: "delta = only what is new since the published dataset; full = the year-by-year crawls"
+        type: choice
+        options: [delta, full]
+        default: delta
+      crawl_years:
+        description: "Re-crawl just these years, e.g. 2022 or 2021,2022 — always a full sync (optional)"
         required: false
         default: ""
 
@@ -42,9 +52,9 @@ jobs:
       # The seed is the offline fallback for the whole app — fail fast if a
       # hand-edit broke the data contract.
       - run: npm run validate:seed
-      # A code push has no reason to re-crawl: the amendment crawl is
-      # throttle-bound and best-effort, so re-running it on an unrelated change
-      # can publish *less* data than is already live. `prebuild` (ensure:data)
+      # A code push has no reason to re-crawl: Finlex is throttle-bound and
+      # every crawl is best-effort, so re-running one on an unrelated change
+      # costs throttle budget for nothing. `prebuild` (ensure:data)
       # pulls the currently published dataset from the live site instead, and
       # only falls back to crawling if no mirror answers.
       - name: Build the site, reusing the published dataset
@@ -57,6 +67,9 @@ jobs:
       # Finlex/EUR-Lex are unreachable, so the build never fails on data.
       - name: Refresh the dataset, then build
         if: github.event_name != 'push' && inputs.data_url == ''
+        env:
+          SYNC: ${{ github.event_name == 'schedule' && 'full' || inputs.sync }}
+          CRAWL_YEARS: ${{ inputs.crawl_years }}
         run: npm run build:all
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

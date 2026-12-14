@@ -97,14 +97,17 @@ async function fetchYear(year: number): Promise<RegulationEvent[]> {
 
 /**
  * Query CELLAR SPARQL year-by-year (keeps each request small and within the
- * 60s budget). A failing year is logged and skipped; total failure yields []
+ * 60s budget), every year of coverage or just the `years` given (a delta run
+ * asks only for the years its window touches). A failing year is logged and skipped; total failure yields []
  * so the orchestrator falls back to the committed seed.
  */
-export async function fetchEurLex(): Promise<RegulationEvent[]> {
+export async function fetchEurLex(years?: number[]): Promise<RegulationEvent[]> {
   const lastYear = Math.min(TO_YEAR, new Date().getUTCFullYear());
+  const all: number[] = [];
+  for (let year = FROM_YEAR; year <= lastYear; year++) all.push(year);
   const byId = new Map<string, RegulationEvent>();
   let ok = 0;
-  for (let year = FROM_YEAR; year <= lastYear; year++) {
+  for (const year of years ?? all) {
     try {
       const events = await fetchYear(year);
       for (const ev of events) if (!byId.has(ev.id)) byId.set(ev.id, ev);

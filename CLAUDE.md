@@ -22,12 +22,13 @@ and the three views). Vite + TypeScript + D3, no UI framework.
 - **The script publishes, it does not build.** It copies whatever is sitting in
   `dist/`. `npm run build` is now seconds and does **not** crawl — it keeps the
   dataset already on disk (`prebuild` = `ensure:data`). Use `npm run build:all`
-  when the point is fresh data (~9 min). The in-app *Tietoja* build date and
+  when the point is fresh data (a delta; `build:full` for the ~9 min full
+  sync). The in-app *Tietoja* build date and
   the dataset's own `generatedAt` are separate for exactly this reason.
 - **GitHub Pages** (`jarmoannala-personal.github.io/Regulaatiotutka/`) is built
   by `.github/workflows/deploy.yml` on push to `main`, on the monthly cron
-  (`0 5 1 * *`), or via `workflow_dispatch`. **Only the cron and
-  `workflow_dispatch` crawl** (`build:all`); a push rebuilds the site and
+  (`0 5 1 * *`), or via `workflow_dispatch`. **Only the cron (full sync) and
+  `workflow_dispatch` (delta unless its `sync` input says full) crawl**; a push rebuilds the site and
   reuses the dataset already published, fetched by `ensure:data` from the live
   mirrors. Pages is therefore load-bearing: it is the first mirror
   `ensure:data` tries (idle.fi is the second). Pages was only enabled on
@@ -140,13 +141,33 @@ Conventions for new entries:
 - **The dataset accumulates: the last published dataset is an input.**
   `pipeline/archive.ts` loads it (local file, then the same mirrors
   `ensureData` uses) and merges it *after* the live events, so a freshly
-  crawled record wins the whole entry and the archive only supplies what this
-  run did not reach. `REBUILD=1 npm run pipeline` rebuilds from sources alone.
+  crawled record wins on the fields it carries and the archive fills the rest
+  and supplies what this run did not reach. `REBUILD=1 npm run pipeline` rebuilds from sources alone.
   Archived `keyword` records are re-tagged offline against the current
   `domainMap` on load (`refreshKeywordDomains`) — EuroVoc-`tagged` ones are
   left alone — so a rule change reaches old records without a re-crawl. What
   it cannot reach is old *rejections*: a statute the domain map dropped was
   never in the dataset, and only a re-crawl of that year brings it in.
+- **Delta by default, full monthly** (`pipeline/syncPlan.ts`, see
+  `decisions/2026-12-14-delta-sync.md`). `npm run pipeline` / `build:all` is a
+  *delta*: only `finlex-recent` from the archive's `generatedAt` − 60 days
+  (`SYNC_MARGIN_DAYS`) and EUR-Lex for the years that window touches; no
+  amendment or consolidated year crawls. `SYNC=full` (`pipeline:full`,
+  `build:full`, the monthly cron) runs everything below — that is what picks
+  up Finlex's later consolidation/corrections of older acts. `CRAWL_YEARS=2022`
+  re-crawls just those years and always means full. No archive, a
+  `seed-fallback` archive, `REBUILD=1`, or an archive older than
+  `SYNC_MAX_DELTA_DAYS` (150) forces full: a delta without an
+  archive would publish a few weeks of data that then becomes the archive.
+  The archive merge is field-by-field (`mergeArchive`): live wins on what it
+  carries, so a Statute Book record never erases the consolidated record's
+  `dateInForce`/`eli`. The recent fetch's page cap follows the window
+  (`pagesForDays`) and a hit cap is logged — paging runs oldest→newest, so a
+  silent cap would drop the newest acts.
+- **Amending decrees are dropped by design.** `toRecentItem` routes any
+  "…muuttamisesta/kumoamisesta" title to `toAmendmentItem`, which keeps acts of
+  parliament (`Laki …`) only. A missing "Valtioneuvoston asetus … muuttamisesta"
+  is that rule, not throttling (1135/2026 on 2026-12-14 was exactly this).
 - **The consolidated crawl no longer sweeps 2000→now every run.**
   `crawlYears` fetches the recent window (`KEEP_FROM_YEAR`→now) first, then
   `FINLEX_BACKFILL_YEARS` (4) older years on a slice that advances monthly, so

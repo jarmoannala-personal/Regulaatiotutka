@@ -23,6 +23,8 @@ export interface ArchiveResult {
   source: string;
   /** `generatedAt` of the dataset the events came from. */
   generatedAt: string;
+  /** `origin` of that dataset: "pipeline", or "seed-fallback" (seed only). */
+  origin: string;
   retagged: number;
   dropped: number;
 }
@@ -86,6 +88,7 @@ export async function loadArchive(
     events,
     source: found.source,
     generatedAt: found.dataset.generatedAt,
+    origin: found.dataset.origin,
     retagged,
     dropped,
   };

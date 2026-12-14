@@ -88,8 +88,19 @@ by a wall-clock budget, so live FI breadth varies run to run — the seed
 guarantees the important laws are always present.
 
 **Coverage accumulates.** The last published dataset is fed back in as an
-archive, so a year crawled once stays in the data; live records win outright,
-and the archive only supplies what this run did not reach. That is what lets
+archive, so a year crawled once stays in the data; a live record wins on the
+fields it carries, and the archive fills the rest and supplies every act this
+run did not reach.
+
+**Delta by default, full monthly.** Because the data accumulates, an ordinary
+run (`npm run pipeline`, `build:all`, a manual workflow run) is a *delta*: it
+fetches only the Statute Book acts issued since the published dataset's
+`generatedAt` minus 60 days, plus EUR-Lex for the years that window touches,
+and none of the year-by-year crawls. A *full* sync (`npm run pipeline:full`,
+`SYNC=full`, the monthly schedule) runs the year-by-year crawls, which is what
+picks up Finlex's later consolidation of and corrections to older acts.
+`CRAWL_YEARS=2022` re-crawls just the years given (always a full sync). No
+archive, or one older than 150 days, always means full. That is what lets
 the consolidated crawl fetch the recent window plus a rotating slice of older
 years each run (`crawlYears`) instead of re-rolling 2000→now and losing
 whatever the throttle blocked that day. `REBUILD=1 npm run pipeline` ignores
@@ -130,8 +141,10 @@ with no mirror reachable.
 Refreshing the data is the explicit path:
 
 ```sh
-npm run pipeline   # crawl + normalize -> public/data/regulations.v1.json (~9 min)
-npm run build:all  # pipeline, then build
+npm run pipeline   # delta: new acts since the published dataset -> public/data/regulations.v1.json
+npm run pipeline:full  # full sync: the year-by-year crawls (~9 min)
+npm run build:all  # pipeline (delta), then build
+npm run build:full # full sync, then build
 npm run dev:all    # pipeline, then dev server
 npm run ensure:data  # dataset without crawling (what prebuild runs)
 ```
@@ -155,9 +168,9 @@ ship fresh data.
 **GitHub Pages** — `.github/workflows/deploy.yml` publishes `dist/` on push to
 `main`, on a monthly schedule (`0 5 1 * *`) and on `workflow_dispatch`. Code
 pushes rebuild the *site* and republish the dataset that is already live; the
-schedule and manual runs are what refresh the *data* (`npm run build:all`).
-Pushes therefore never re-roll the throttle-bound amendment crawl, which could
-otherwise publish less data than is already live.
+schedule (a full sync) and manual runs (delta by default; `sync` and
+`crawl_years` inputs for a full or targeted re-crawl) are what refresh the
+*data*. Pushes therefore never spend Finlex's throttle budget.
 
 Both targets sit under a `/Regulaatiotutka/` path, which is what the Vite `base`
 default assumes. Override with the `VITE_BASE` env var only for a host that

@@ -88,5 +88,16 @@ export const FINLEX_AMENDMENT_BUDGET_MS = 420_000;
  * paging lets this crawl start at a date instead (see `recentStartCursor`).
  */
 export const FINLEX_RECENT_DAYS = 45;
-export const FINLEX_RECENT_MAX_PAGES = 60;
 export const FINLEX_RECENT_BUDGET_MS = 180_000;
+
+/**
+ * Delta sync (the default, see `syncPlan.ts`): a run fetches only the Statute
+ * Book acts issued since the archive's `generatedAt` minus this margin, and
+ * none of the year-by-year crawls. The margin covers publication lag and a
+ * run whose fetch failed while `generatedAt` still advanced.
+ */
+export const SYNC_MARGIN_DAYS = 60;
+/** An archive older than this makes a delta page too far: run full instead. */
+export const SYNC_MAX_DELTA_DAYS = 150;
+/** A delta run fetches nothing else from Finlex, so it gets a larger budget. */
+export const FINLEX_DELTA_BUDGET_MS = 420_000;

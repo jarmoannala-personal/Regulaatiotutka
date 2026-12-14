@@ -48,7 +48,7 @@ interface Stats {
 /** Human-readable names for the `sourceVersion` tokens the pipeline writes. */
 const SOURCE_LABELS: Record<string, string> = {
   "finlex-rest-v1": "Finlex – konsolidoidut säädökset",
-  "finlex-saadoskokoelma": "Finlex – säädöskokoelma (muutoslait)",
+  "finlex-saadoskokoelma": "Finlex – säädöskokoelma (uudet säädökset ja muutoslait)",
   "eurlex-cellar": "EUR-Lex / CELLAR",
 };
 
@@ -406,8 +406,13 @@ function body(s: Stats): string {
     julkaista vähemmän dataa kuin edellisellä kerralla.
   </p>
   <ul class="docs-list">
-    <li><strong>Kuukausittainen automaattikeruu.</strong> Ajastettu ajo kerää
-      lähteet uudelleen kerran kuussa.</li>
+    <li><strong>Kuukausittainen täysi keruu.</strong> Ajastettu ajo kerää
+      lähteet vuosi kerrallaan kerran kuussa. Se tuo mukaan myös Finlexin
+      myöhemmin ajantasaistamat ja korjaamat vanhemmat säädökset.</li>
+    <li><strong>Välipäivitykset hakevat vain uuden.</strong> Kuukauden
+      välissä tehtävä päivitys hakee vain edellisen koonnin jälkeen annetut
+      säädökset varmuusmarginaalin kanssa eikä kerää vanhoja vuosia
+      uudelleen.</li>
     <li><strong>Käsin julkaisu.</strong> Tämä osoite päivitetään käsin, kun
       keruu on ajettu — siksi julkaisupäivä ja aineiston koontipäivä ovat eri
       asioita, ja molemmat näkyvät: koontipäivä yllä, versio ja julkaisupäivä
