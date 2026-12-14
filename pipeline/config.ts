@@ -17,7 +17,10 @@ export const TO_YEAR = new Date().getUTCFullYear();
  * The curated seed and everything from {@link KEEP_FROM_YEAR} onwards are
  * exempt — the cap may only cost historical breadth, never recent law.
  */
-export const MAX_EVENTS = 6000;
+// Raised from 6000 on 2026-12-14 for the all-years amendment backfill
+// (decisions/2026-12-14-resumable-backfill.md): at 6000 it would have started
+// dropping older low-tier acts the backfill had just fetched.
+export const MAX_EVENTS = 20000;
 
 /**
  * Recent-window floor: events announced in this year or later always survive

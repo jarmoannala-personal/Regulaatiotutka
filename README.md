@@ -104,7 +104,7 @@ archive, or one older than 150 days, always means full. That is what lets
 the consolidated crawl fetch the recent window plus a rotating slice of older
 years each run (`crawlYears`) instead of re-rolling 2000→now and losing
 whatever the throttle blocked that day. `REBUILD=1 npm run pipeline` ignores
-the archive and rebuilds from sources alone. The `MAX_EVENTS` cap (6000)
+the archive and rebuilds from sources alone. The `MAX_EVENTS` cap (20000)
 exempts both the seed and everything from `KEEP_FROM_YEAR` onwards, so it can
 only ever cost historical breadth — never recent law. A 2500-event dataset is
 ~1.9 MB, ~235 kB gzipped; serve it compressed.

@@ -210,7 +210,7 @@ Conventions for new entries:
 - Finlex 429s are aggressive and any bulk scan poisons the next few minutes;
   backoff is seconds with `Retry-After`. If a local run shows many
   "429 backoff exhausted" lines, wait before re-running rather than tuning.
-- `MAX_EVENTS` (6000, was 2500 until it bound on every build) exempts the seed
+- `MAX_EVENTS` (20000 since the 2026-12-14 all-years backfill; 6000 before, 2500 until it bound on every build) exempts the seed
   **and** everything from `KEEP_FROM_YEAR` onwards. The cap may only cost
   historical breadth, never recent law. 2500 events = 1.9 MB raw, ~235 kB
   gzipped, so the real ceiling is D3 rendering, not bandwidth.
