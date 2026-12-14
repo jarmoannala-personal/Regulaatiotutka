@@ -1143,5 +1143,34 @@
       "7:3"
     ],
     "domainConfidence": "keyword"
+  },
+  {
+    "id": "fi:1165/2026",
+    "title": "Laki naisten ja miesten välisestä tasa-arvosta annetun lain muuttamisesta (palkka-avoimuus)",
+    "jurisdiction": "FI",
+    "domain": "employment_labour",
+    "impactTier": "high",
+    "dateAnnounced": "2026-12-11",
+    "dateInForce": "2027-01-01",
+    "sourceUrl": "https://www.finlex.fi/fi/lainsaadanto/saadoskokoelma/2026/1165",
+    "summary": "Pani täytäntöön palkka-avoimuusdirektiivin: työnhakijalle kerrotaan alkupalkka tai sen vaihteluväli, eikä aiempaa palkkaa saa kysyä. Työntekijä saa pyynnöstä ryhmänsä keskipalkat sukupuolittain. Vähintään 100 hengen työnantajat ilmoittavat palkkaerot tulorekisteriin.",
+    "instrumentType": "amendment",
+    "statuteNumber": "1165/2026",
+    "amendedSections": [
+      "3",
+      "3a",
+      "6",
+      "6d",
+      "6e",
+      "6f",
+      "6g",
+      "8",
+      "9a",
+      "12",
+      "20",
+      "21",
+      "21b"
+    ],
+    "domainConfidence": "keyword"
   }
 ]
